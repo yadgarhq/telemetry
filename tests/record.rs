@@ -269,3 +269,91 @@ fn a_request_id_within_the_cap_is_recorded_unchanged() {
         assert_eq!(record.request_id, id);
     }
 }
+
+/// What `emit` wrote before `subject` and `subject_level` existed, for one
+/// fixed record, byte for byte. Every consumer's output is pinned to it: the
+/// two new fields are skipped when absent, so nothing a collector already
+/// parses may move, not even the key order.
+///
+/// Catches: a new field serialised as `null` or `""`, or inserted before an old
+/// one.
+const GOLDEN_WITHOUT_SUBJECT: &str = r#"{"request_id":"r","instance_id":"i","user_id":"u","project_id":"p","tool":"Tool","service":"svc","kind":1,"outcome":"OK","duration_us":0,"bytes_returned":0,"words_returned":0,"rows_returned":0,"suppressed_by_dedup":false,"bytes_suppressed":0}"#;
+
+fn emitted_line(record: &CallRecord) -> String {
+    let (records, _guard) = capture();
+    record::emit(record);
+    let lines = records.lines();
+    assert_eq!(lines.len(), 1, "expected one record, got: {lines:?}");
+    lines[0].clone()
+}
+
+#[test]
+fn a_record_with_no_subject_is_byte_identical_to_the_old_output() {
+    let record = Builder::new("svc", "Tool", Kind::Read)
+        .scope("r", "i", "u", "p")
+        .outcome("OK")
+        .build();
+    assert_eq!(record.subject, None);
+    assert_eq!(record.subject_level, None);
+    assert_eq!(emitted_line(&record), GOLDEN_WITHOUT_SUBJECT);
+}
+
+#[test]
+fn a_record_with_both_fields_serialises_both_after_the_old_fields() {
+    let record = Builder::new("svc", "Tool", Kind::Read)
+        .scope("r", "i", "u", "p")
+        .outcome("OK")
+        .subject("the-prompt")
+        .subject_level("team")
+        .build();
+    assert_eq!(record.subject.as_deref(), Some("the-prompt"));
+    assert_eq!(record.subject_level.as_deref(), Some("team"));
+
+    let line = emitted_line(&record);
+    let old = GOLDEN_WITHOUT_SUBJECT.trim_end_matches('}');
+    assert_eq!(
+        line,
+        format!(r#"{old},"subject":"the-prompt","subject_level":"team"}}"#)
+    );
+}
+
+#[test]
+fn each_field_is_omitted_on_its_own_when_the_other_is_set() {
+    let only_subject = Builder::new("svc", "Tool", Kind::Read).subject("n").build();
+    let wire = emitted(&only_subject);
+    assert_eq!(wire["subject"], "n");
+    assert!(wire.get("subject_level").is_none());
+
+    let only_level = Builder::new("svc", "Tool", Kind::Read)
+        .subject_level("org")
+        .build();
+    let wire = emitted(&only_level);
+    assert_eq!(wire["subject_level"], "org");
+    assert!(wire.get("subject").is_none());
+}
+
+/// Cap, never refuse (D25): a long name is cut with the `request_id` marker, on
+/// a character boundary, and the cut value is at most CAP plus the marker.
+#[test]
+fn subject_and_level_are_capped_like_a_request_id() {
+    use yadgar_telemetry::request_id::{CAP, CUT_MARKER};
+
+    let long = "é".repeat(CAP + 50);
+    let record = Builder::new("svc", "Tool", Kind::Read)
+        .subject(&long)
+        .subject_level(&long)
+        .build();
+    let expected = format!("{}{CUT_MARKER}", "é".repeat(CAP));
+    assert_eq!(record.subject.as_deref(), Some(expected.as_str()));
+    assert_eq!(record.subject_level.as_deref(), Some(expected.as_str()));
+
+    let exact = "a".repeat(CAP);
+    let record = Builder::new("svc", "Tool", Kind::Read)
+        .subject(&exact)
+        .build();
+    assert_eq!(
+        record.subject.as_deref(),
+        Some(exact.as_str()),
+        "a value at the cap is stored unchanged"
+    );
+}

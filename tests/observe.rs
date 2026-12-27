@@ -324,3 +324,49 @@ fn every_scope_field_reaches_its_own_column() {
     assert_eq!(record["user_id"], "U");
     assert_eq!(record["project_id"], "P");
 }
+
+/// The name is known from the request, before the work runs, so it is set on the
+/// `Call` and survives every exit: a failure still names what was asked for.
+#[test]
+fn a_failed_call_keeps_its_subject_and_has_no_level() {
+    let (records, _guard) = capture();
+    Call::start("svc", "Tool", Kind::Read, scope())
+        .subject("p")
+        .fail("NOT_FOUND");
+    let record = records.only();
+    assert_eq!(record["outcome"], "NOT_FOUND");
+    assert_eq!(record["subject"], "p");
+    assert!(record.get("subject_level").is_none());
+}
+
+#[test]
+fn a_finished_call_carries_its_subject_and_level() {
+    let (records, _guard) = capture();
+    let mut call = Call::start("svc", "Tool", Kind::Read, scope()).subject("p");
+    call.subject_level("user");
+    call.finish(Outcome {
+        status: "OK",
+        ..Default::default()
+    });
+    let record = records.only();
+    assert_eq!(record["subject"], "p");
+    assert_eq!(record["subject_level"], "user");
+}
+
+#[test]
+fn a_dropped_call_still_carries_its_subject() {
+    let (records, _guard) = capture();
+    drop(Call::start("svc", "Tool", Kind::Read, scope()).subject("p"));
+    let record = records.only();
+    assert_eq!(record["outcome"], "UNRECORDED");
+    assert_eq!(record["subject"], "p");
+}
+
+#[test]
+fn a_call_with_no_subject_emits_neither_field() {
+    let (records, _guard) = capture();
+    Call::start("svc", "Tool", Kind::Read, scope()).fail("INTERNAL");
+    let record = records.only();
+    assert!(record.get("subject").is_none());
+    assert!(record.get("subject_level").is_none());
+}

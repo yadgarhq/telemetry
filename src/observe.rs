@@ -59,6 +59,13 @@ pub struct Call {
     tool: &'static str,
     kind: Kind,
     scope: Scope,
+    /// Set by [`Call::subject`] and [`Call::subject_level`]. On the `Call`, not
+    /// on [`Outcome`], so every exit carries them: `fail` and `Drop` build their
+    /// own `Outcome`, and a field there would be lost on exactly the failure
+    /// paths that most need the name. It also leaves `Outcome` unchanged, so no
+    /// consumer's struct literal breaks.
+    subject: Option<String>,
+    subject_level: Option<String>,
     started: Instant,
     span: tracing::Span,
     /// Set by `finish`, checked by `Drop`. Without it a handler that returns
@@ -84,10 +91,32 @@ impl Call {
             tool,
             kind,
             scope,
+            subject: None,
+            subject_level: None,
             started: Instant::now(),
             span,
             finished: false,
         }
+    }
+
+    /// Name what this call acts on (agent-prompt `ComposePrelude`: the requested
+    /// prompt name, ADR-1681). Set it as soon as the request is read: a call that
+    /// then fails still names what was asked for. A NAME, never user content; it
+    /// is capped on the record like `request_id`.
+    #[must_use]
+    pub fn subject(mut self, subject: &str) -> Self {
+        self.subject = Some(subject.to_string());
+        self
+    }
+
+    /// The level the subject resolved at: "system", "org", "team" or "user".
+    /// Call it only once a level is known (a success). A call that never sets it
+    /// emits none, which is how a failure is told from a success.
+    ///
+    /// Not available through [`Call::run`], which takes the `Call` by value.
+    /// A handler that reports a level uses [`Call::finish`].
+    pub fn subject_level(&mut self, level: &str) {
+        self.subject_level = Some(level.to_string());
     }
 
     /// The span, for a handler that wants to attach its own fields or enter it
@@ -123,6 +152,12 @@ impl Call {
             .rows_returned(outcome.rows)
             .dedup(outcome.suppressed, outcome.bytes_suppressed);
 
+        if let Some(subject) = &self.subject {
+            builder = builder.subject(subject);
+        }
+        if let Some(level) = &self.subject_level {
+            builder = builder.subject_level(level);
+        }
         if !outcome.payload.is_empty() {
             builder = builder.payload(&outcome.payload, outcome.class);
         }
