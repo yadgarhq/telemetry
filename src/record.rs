@@ -103,6 +103,25 @@ impl Builder {
         self
     }
 
+    /// The name of what this call acted on, for a module whose calls are about a
+    /// named object (agent-prompt `ComposePrelude`: the prompt name, ADR-1681).
+    ///
+    /// A NAME, never user content or a body. It is stored CAPPED
+    /// ([`crate::request_id::capped`]), like `request_id`, so no caller string
+    /// is unbounded on a record. Unset, the field is absent from the wire.
+    pub fn subject(mut self, subject: &str) -> Self {
+        self.record.subject = Some(crate::request_id::capped(subject).into_owned());
+        self
+    }
+
+    /// The level at which [`Builder::subject`] resolved: "system", "org", "team"
+    /// or "user". A free string, capped like `subject`. Unset, the field is
+    /// absent from the wire.
+    pub fn subject_level(mut self, level: &str) -> Self {
+        self.record.subject_level = Some(crate::request_id::capped(level).into_owned());
+        self
+    }
+
     pub fn build(self) -> CallRecord {
         self.record
     }
@@ -251,6 +270,13 @@ struct Wire<'a> {
     tokens_estimated: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     estimator_version: Option<&'a str>,
+    // Declared LAST, after every field a collector already parses, and skipped
+    // when absent: a record from a caller that sets neither is byte-identical
+    // to the output before these fields existed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subject: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subject_level: Option<&'a str>,
 }
 
 impl<'a> From<&'a CallRecord> for Wire<'a> {
@@ -272,6 +298,8 @@ impl<'a> From<&'a CallRecord> for Wire<'a> {
             bytes_suppressed: r.bytes_suppressed,
             tokens_estimated: r.tokens_estimated,
             estimator_version: r.estimator_version.as_deref(),
+            subject: r.subject.as_deref(),
+            subject_level: r.subject_level.as_deref(),
         }
     }
 }
