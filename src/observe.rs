@@ -79,12 +79,14 @@ impl Call {
     ///
     /// The span carries `request_id` so a trace and its events correlate without
     /// a second identifier — and NOT `user_id`, which belongs on the event.
+    /// The id is capped ([`crate::request_id::capped`]), the same string the
+    /// record carries.
     pub fn start(service: &'static str, tool: &'static str, kind: Kind, scope: Scope) -> Self {
         let span = tracing::info_span!(
             "rpc",
             service = service,
             tool = tool,
-            request_id = %scope.request_id,
+            request_id = %crate::request_id::capped(&scope.request_id),
         );
         Self {
             service,

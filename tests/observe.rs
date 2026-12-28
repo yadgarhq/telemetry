@@ -113,6 +113,33 @@ fn a_span_is_opened_and_carries_the_join_key() {
     assert_eq!(span.fields["tool"], "Tool");
 }
 
+/// A caller's request id is read before anything validates it, so the span
+/// bounds it like the record does (`request_id::capped`). The span value must be
+/// byte-identical to the record value, or logs and records stop joining (D67).
+///
+/// Catches: recording `scope.request_id` on the span uncapped. The span then
+/// carries all 1024 characters while the record carries 256 plus `...`.
+#[test]
+fn a_long_request_id_reaches_the_span_capped() {
+    let (spans, _span_guard) = record_spans();
+    let (records, _sink_guard) = capture();
+    let long = "a".repeat(1024);
+    let mut s = scope();
+    s.request_id = long.clone();
+
+    let call = Call::start("svc", "Tool", Kind::Read, s);
+    let span = spans.only();
+    call.fail("OK");
+
+    let expected = format!("{}...", "a".repeat(256));
+    assert_eq!(span.fields["request_id"], expected);
+    assert_eq!(
+        records.only()["request_id"],
+        expected,
+        "span and record carry the same string"
+    );
+}
+
 /// The event carries what the span must not: user, instance and project are
 /// unbounded dimensions, and they have to live somewhere.
 #[test]
