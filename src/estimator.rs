@@ -104,7 +104,7 @@ impl Features {
     /// for trimming the envelope rather than returning less content. Those are
     /// different fixes and one number cannot tell them apart.
     pub fn bytes_per_word(&self) -> Option<f32> {
-        (self.words > 0).then(|| self.bytes as f32 / self.words as f32)
+        (self.words > 0).then_some(self.bytes as f32 / self.words as f32)
     }
 }
 
@@ -136,5 +136,5 @@ pub fn estimate(features: Features, class: Class) -> (u32, &'static str) {
 ///
 /// Returns estimated/actual: 1.0 is perfect, 2.0 is double, 0.5 is half.
 pub fn error_ratio(estimated: u32, actual: u32) -> Option<f32> {
-    (actual > 0).then(|| estimated as f32 / actual as f32)
+    (actual > 0).then_some(estimated as f32 / actual as f32)
 }
