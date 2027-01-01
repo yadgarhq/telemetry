@@ -43,7 +43,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // task.proto merely IMPORTING common.proto does not produce a module
         // for it.
         .compile_protos(
-            &["proto/yadgar/telemetry/v1/telemetry.proto"],
+            &[
+                "proto/yadgar/telemetry/v1/telemetry.proto",
+                // For `StoreRefusalReason` (`grpc::store_refusal`, yaadgaar 154).
+                "proto/yadgar/common/v1/common.proto",
+            ],
             &includes[..],
         )?;
     Ok(())

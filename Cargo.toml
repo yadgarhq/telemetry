@@ -23,10 +23,13 @@ metrics-exporter-prometheus = { version = "0.19", default-features = false, feat
 # default — a job or a hook emitting records must not pull a gRPC stack — while
 # every gRPC service shares ONE status mapping instead of writing its own.
 tonic = { version = "0.14", default-features = false, optional = true }
+# The google.rpc.ErrorInfo detail that carries a -db refusal's reason
+# (`grpc::store_refusal`, yaadgaar 154). Behind `grpc` for the reason above.
+tonic-types = { version = "0.14", optional = true }
 
 [features]
 default = []
-grpc = ["dep:tonic"]
+grpc = ["dep:tonic", "dep:tonic-types"]
 
 [build-dependencies]
 tonic-prost-build = "0.14"
@@ -53,6 +56,7 @@ metrics-util = { version = "0.21", features = ["debugging"] }
 # test itself; `--all-features` enables the feature but does not make an
 # optional dependency a dev-dependency.
 tonic = { version = "0.14", default-features = false }
+tonic-types = "0.14"
 
 # `cargo test --all-features` (what CI runs) builds this. A plain `cargo test`
 # SKIPS it rather than failing to compile — the alternative is making `grpc` a
@@ -60,4 +64,8 @@ tonic = { version = "0.14", default-features = false }
 # emits a record, and the crate is transport-agnostic on purpose.
 [[test]]
 name = "grpc"
+required-features = ["grpc"]
+
+[[test]]
+name = "store_refusal"
 required-features = ["grpc"]
