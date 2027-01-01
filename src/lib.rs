@@ -47,6 +47,11 @@ pub mod request_id;
 /// Generated from the vendored contract (D16, D70).
 pub mod pb {
     pub mod yadgar {
+        pub mod common {
+            pub mod v1 {
+                include!(concat!(env!("OUT_DIR"), "/yadgar.common.v1.rs"));
+            }
+        }
         pub mod telemetry {
             pub mod v1 {
                 include!(concat!(env!("OUT_DIR"), "/yadgar.telemetry.v1.rs"));

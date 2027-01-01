@@ -6,6 +6,8 @@
 
 use tonic::Status;
 
+pub mod store_refusal;
+
 /// A gRPC status as a bounded metric label.
 ///
 /// **Bounded is the whole point.** The status CODE is an enum with a fixed range,

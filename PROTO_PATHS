@@ -1,2 +1,4 @@
 # D70: only what this crate needs.
 yadgar/telemetry/v1
+# StoreRefusalReason, for the `grpc` feature's store_refusal module (yaadgaar 154).
+yadgar/common/v1
