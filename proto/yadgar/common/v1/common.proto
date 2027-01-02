@@ -394,14 +394,37 @@ enum ScopeProjectClass {
 // earlier fails the seal verify and the job is refused (SEAL_INVALID). See
 // the queue plan "Decisions taken" (plans/the-queue-module.md in
 // yadgarhq/docs) and yaadgaar #1277.
+//
+// A STORE DEMANDS WHAT IT READS (ADR-1921). A -db that reads a Scope field
+// refuses the values that field's comment below names, before any database
+// work, with INVALID_ARGUMENT naming the field (for example
+// `scope.user_id`): an empty user_id, a value over the column width the -db
+// binds it to, and a list entry that is empty or malformed. A well-formed
+// user_id that names no known user is not refused: a list or read of that
+// user answers OK with an empty result, not NOT_FOUND.
 message Scope {
+  // The attested user id: `yadgar:user:<uuidv7>` (48 code points), or a fixed
+  // system principal such as `yadgar:system:seeder`. A -db that reads it
+  // refuses an empty value, or one over 64 code points, with INVALID_ARGUMENT
+  // naming the field.
   string user_id = 1;
   // Holds the project URN `yadgar:project:<uuid>` that the gateway resolved
   // the caller's project name to (ADR-1781), never the name itself. The one
   // target of a write. A -db matches it by equality, never as a prefix.
+  //
+  // A -db refuses a value over 255 code points with INVALID_ARGUMENT naming
+  // the field. task-db also refuses a value that does not start with
+  // `yadgar:project:`, the empty value included (task-db#225); it checks the
+  // prefix only, not the id after it.
   string project_id = 2;
   // Every team the caller belongs to. A -db service filters
   // visibility == TEAM against this list.
+  //
+  // A -db refuses an empty entry with INVALID_ARGUMENT naming the field; it
+  // may also refuse a list or an entry over its stated bound. task-db and
+  // wiki-db state 256 entries and 96 code points per entry (task-db#223): a
+  // legal team id is `yadgar:team:` plus a name of at most 63 characters,
+  // and iam-db's team id column is 96 wide.
   repeated string team_ids = 3;
 
   // The calling instance — one agent session, narrower than the user, who may run
@@ -410,6 +433,10 @@ message Scope {
   // write-failure notice (D39), where it is only a hint. A write failure is addressed
   // to (user_id, project_id) so it survives the instance that caused it and is
   // rectified by whichever instance of that project calls next (D47).
+  //
+  // May be empty. A -db may refuse a value over its stated bound with
+  // INVALID_ARGUMENT naming the field; task-db and wiki-db state 128 code
+  // points (task-db#223).
   string instance_id = 4;
 
   // Minted by the gateway, once, and propagated unchanged through every hop.
@@ -427,6 +454,10 @@ message Scope {
   // Distinct from instance_id, which is a SESSION and spans many calls, and from
   // Idempotency.key, which identifies a WRITE so a retry is not applied twice.
   // Three identifiers with three lifetimes: session, request, write.
+  //
+  // A -db may refuse a value over its stated bound with INVALID_ARGUMENT
+  // naming the field; task-db and wiki-db state 128 code points
+  // (task-db#223).
   string request_id = 5;
 
   // Whether an owner reads their own record even when they are not a member of
@@ -479,6 +510,11 @@ message Scope {
   // `project_id IN (project_ids)`. A -db that receives a non-empty set without
   // `project_id` in it refuses with INVALID_ARGUMENT; a -db may also refuse a
   // set larger than its stated bound with INVALID_ARGUMENT naming the count.
+  // task-db and wiki-db state 1,024 entries.
+  //
+  // A -db that reads the set refuses an entry that is not a project URN (it
+  // does not start with `yadgar:project:`, the empty entry included) or is
+  // over 255 code points, with INVALID_ARGUMENT naming the field.
   repeated string project_ids = 7;
 
   // The class of the project `project_id` names (ADR-1818). A content -db
