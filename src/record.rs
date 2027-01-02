@@ -53,7 +53,9 @@ impl Builder {
         self
     }
 
-    /// The gRPC status name, e.g. "OK".
+    /// A bounded outcome name: for a call, the gRPC status name, e.g. "OK";
+    /// for a job, the job's own bounded outcome label (the sweep's `ok`,
+    /// `capped`, `deadlock`, `unavailable`), the same value its metrics carry.
     pub fn outcome(mut self, outcome: &str) -> Self {
         self.record.outcome = outcome.to_string();
         self
@@ -91,6 +93,14 @@ impl Builder {
 
     pub fn rows_returned(mut self, n: u32) -> Self {
         self.record.rows_returned = n;
+        self
+    }
+
+    /// What a job changed (D67 "Jobs use the same envelope"): rows deleted,
+    /// updated or moved. Its own field, never `rows_returned`: a read returns
+    /// rows and a job touches them, and the two are never summed.
+    pub fn rows_touched(mut self, n: u32) -> Self {
+        self.record.rows_touched = n;
         self
     }
 
@@ -277,6 +287,14 @@ struct Wire<'a> {
     subject: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     subject_level: Option<&'a str>,
+    // Declared after `subject_level`, for the same reason. Present on every
+    // `KIND_JOB` record, zero included: proto3 cannot tell an unset `uint32`
+    // from zero, so the kind decides, and a job that touched nothing says `0`
+    // rather than leaving a column a collector reads as null. On any other
+    // kind it is present only when set, so a call record stays byte-identical
+    // to the output before this field existed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rows_touched: Option<u32>,
 }
 
 impl<'a> From<&'a CallRecord> for Wire<'a> {
@@ -300,6 +318,8 @@ impl<'a> From<&'a CallRecord> for Wire<'a> {
             estimator_version: r.estimator_version.as_deref(),
             subject: r.subject.as_deref(),
             subject_level: r.subject_level.as_deref(),
+            rows_touched: (r.kind == Kind::Job as i32 || r.rows_touched != 0)
+                .then_some(r.rows_touched),
         }
     }
 }

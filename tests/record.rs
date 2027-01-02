@@ -357,3 +357,67 @@ fn subject_and_level_are_capped_like_a_request_id() {
         "a value at the cap is stored unchanged"
     );
 }
+
+/// `rows_touched` is its own column, never `rows_returned` (D67: a job reports
+/// what it changed, a `-db` read what it returned; summing them is meaningless).
+///
+/// Catches: the setter writing `rows_returned`, or `Wire` not carrying the
+/// field at all.
+#[test]
+fn rows_touched_is_its_own_field_on_the_record_and_the_wire() {
+    let record = Builder::new("svc", "claim_sweep", Kind::Job)
+        .rows_touched(7)
+        .build();
+    assert_eq!(record.rows_touched, 7);
+    assert_eq!(record.rows_returned, 0);
+
+    let wire = emitted(&record);
+    assert_eq!(wire["rows_touched"], 7);
+    assert_eq!(wire["rows_returned"], 0);
+}
+
+/// A job that changed nothing says so: `0` on the wire, not an absent key a
+/// collector reads as null. Proto3 cannot tell an unset `uint32` from zero, so
+/// the kind decides.
+///
+/// Catches: skipping the field when it is zero regardless of kind.
+#[test]
+fn a_job_record_carries_rows_touched_even_at_zero() {
+    let record = Builder::new("svc", "claim_sweep", Kind::Job).build();
+    let wire = emitted(&record);
+    assert_eq!(wire["rows_touched"], 0);
+}
+
+/// What a job's record looks like byte for byte: the old fields in their old
+/// order, then `rows_touched` last, so a collector that parses the old columns
+/// reads a job record unchanged.
+///
+/// Catches: `rows_touched` inserted before an old field.
+#[test]
+fn a_job_record_serialises_rows_touched_after_the_old_fields() {
+    let record = Builder::new("svc", "Tool", Kind::Job)
+        .scope("r", "i", "u", "p")
+        .outcome("ok")
+        .rows_touched(3)
+        .build();
+    assert_eq!(
+        emitted_line(&record),
+        r#"{"request_id":"r","instance_id":"i","user_id":"u","project_id":"p","tool":"Tool","service":"svc","kind":4,"outcome":"ok","duration_us":0,"bytes_returned":0,"words_returned":0,"rows_returned":0,"suppressed_by_dedup":false,"bytes_suppressed":0,"rows_touched":3}"#
+    );
+}
+
+/// A call that is not a job and sets no `rows_touched` keeps today's output:
+/// the golden line above, with no `rows_touched` key.
+///
+/// Catches: `rows_touched` serialised on every record.
+#[test]
+fn a_non_job_record_without_rows_touched_omits_the_key() {
+    for kind in [Kind::Read, Kind::Write, Kind::Generate] {
+        let record = Builder::new("svc", "Tool", kind).build();
+        let wire = emitted(&record);
+        assert!(
+            wire.get("rows_touched").is_none(),
+            "{kind:?} must not carry rows_touched: {wire}"
+        );
+    }
+}
