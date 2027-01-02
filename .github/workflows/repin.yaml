@@ -1,0 +1,37 @@
+name: repin
+
+# The schedule for advancing this repository's in-org crate pins (ADR-0561).
+# The logic is defined once in yadgarhq/actions (D62); this file only supplies
+# the cron and the credential. It opens a pull request and never merges one
+# (ADR-0531). A repository with no in-org crate pin makes it a no-op.
+#
+# FOR THIS REPOSITORY THE `proto` JOB IS THE POINT (yaadgaar 1554, ADR-0561):
+# it advances `PROTO_VERSION` on its own `proto-pin/<tag>` branch, and the
+# sweeper never merges that pull request. `Cargo.toml` here holds no in-org git
+# dependency (this repository is the producer of `yadgar-telemetry`), so the
+# Cargo job reports that and opens nothing. Merging a proto bump cuts a crate
+# tag, and the Cargo consumers then re-pin through their own callers (ADR-0637).
+#
+# `ubuntu-latest`, never a self-hosted runner: the release App credential must
+# not sit on one (ADR-0563). The reusable workflow already sets it.
+#
+# `contents: read` is the whole cap. Every write goes through the short-lived
+# App token the reusable workflow mints, not through GITHUB_TOKEN.
+#
+# NAMED SECRETS, NOT `secrets: inherit` (zizmor `secrets-inherit`), as in ci.yaml.
+on:
+  schedule:
+    - cron: "49 5 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  repin:
+    uses: yadgarhq/actions/.github/workflows/repin.yaml@main
+    permissions:
+      contents: read
+    secrets:
+      RELEASE_APP_CLIENT_ID: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}

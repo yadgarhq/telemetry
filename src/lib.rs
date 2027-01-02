@@ -39,6 +39,7 @@ pub mod diagnose;
 pub mod estimator;
 #[cfg(feature = "grpc")]
 pub mod grpc;
+pub mod job;
 pub mod metrics;
 pub mod observe;
 pub mod record;
